@@ -17,9 +17,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      
       - name: Update image dates
         run: |
-          DATE=$(date +'%d/%m/%Y')
+          DATE=$(date -u +'%d/%m/%Y')
+
+          # Crear el JSON si todavía no existe
+          if [ ! -f image-dates.json ]; then
+            echo '{}' > image-dates.json
+          fi
 
           for folder in Anime Games Otro; do
             if [ -d "$folder" ]; then
@@ -28,10 +34,13 @@ jobs:
                 -iname "*.jpeg" -o \
                 -iname "*.png" -o \
                 -iname "*.jfif" \
-              \) | while read -r file; do
+              \) | while IFS= read -r file; do
 
-                if ! grep -Fq "\"$file\"" image-dates.json; then
+                if ! jq -e --arg file "$file" \
+                  'has($file)' image-dates.json > /dev/null; then
+
                   echo "Nueva imagen: $file - $DATE"
+
                   jq --arg file "$file" --arg date "$DATE" \
                     '. + {($file): $date}' \
                     image-dates.json > temp.json

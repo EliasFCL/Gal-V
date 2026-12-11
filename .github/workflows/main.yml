@@ -1,0 +1,55 @@
+
+name: Actualizar dibujos
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Update image dates
+        run: |
+          DATE=$(date +'%d/%m/%Y')
+
+          for folder in Anime Games Otro; do
+            if [ -d "$folder" ]; then
+              find "$folder" -type f \( \
+                -iname "*.jpg" -o \
+                -iname "*.jpeg" -o \
+                -iname "*.png" -o \
+                -iname "*.jfif" \
+              \) | while read -r file; do
+
+                if ! grep -Fq "\"$file\"" image-dates.json; then
+                  echo "Nueva imagen: $file - $DATE"
+                  jq --arg file "$file" --arg date "$DATE" \
+                    '. + {($file): $date}' \
+                    image-dates.json > temp.json
+
+                  mv temp.json image-dates.json
+                fi
+              done
+            fi
+          done
+
+      - name: Commit and push changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add image-dates.json image-dates.js
+
+          git diff --cached --quiet || (
+            git commit -m "Actualizacion automatica de fechas"
+            git push
+          )

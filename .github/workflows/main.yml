@@ -18,30 +18,29 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Add new images and dates
+
+           - name: Add new images and dates
         env:
           PUSH_DATE: ${{ github.event.head_commit.timestamp }}
         run: |
           DATE=$(date -u -d "$PUSH_DATE" +'%d/%m/%Y')
 
           for folder in Anime Games Otro; do
+            [ -d "$folder" ] || continue
 
-            find "$folder" -maxdepth 1 -type f \
-              \( -iname "*.jpg" -o \
-                 -iname "*.jpeg" -o \
-                 -iname "*.png" -o \
-                 -iname "*.jfif" \) | while IFS= read -r file; do
+            while IFS= read -r -d '' file; do
 
               if ! grep -Fq "\"$file\"" script.js; then
+                echo "Añadiendo $file con fecha $DATE"
 
-                echo "Añadiendo: $file - $DATE"
-
-                sed -i "/^};/i\\    \"$file\": \"$DATE\"," script.js
-
+                sed -i "/const imageDates = {/,/^};/{
+                  /^};/i\\    \"$file\": \"$DATE\",
+                }" script.js
               fi
 
-            done
-
+            done < <(find "$folder" -maxdepth 1 -type f \
+              \( -iname "*.jpg" -o -iname "*.jpeg" -o \
+                 -iname "*.png" -o -iname "*.jfif" \) -print0)
           done
 
       - name: Commit and push changes

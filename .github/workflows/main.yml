@@ -18,30 +18,33 @@ jobs:
         with:
           fetch-depth: 0
 
-
-           - name: Add new images and dates
+      - name: Add new images and dates
         env:
           PUSH_DATE: ${{ github.event.head_commit.timestamp }}
         run: |
           DATE=$(date -u -d "$PUSH_DATE" +'%d/%m/%Y')
 
-          for folder in Anime Games Otro; do
-            [ -d "$folder" ] || continue
+          git diff-tree --no-commit-id --name-only -r \
+            --diff-filter=A "${{ github.event.before }}" \
+            "${{ github.sha }}" > /tmp/new_images.txt
 
-            while IFS= read -r -d '' file; do
+          while IFS= read -r file; do
 
-              if ! grep -Fq "\"$file\"" script.js; then
-                echo "Añadiendo $file con fecha $DATE"
+            case "$file" in
+              Anime/*|Games/*|Otro/*)
+                case "$file" in
+                  *.jpg|*.JPG|*.jpeg|*.JPEG|*.png|*.PNG|*.jfif|*.JFIF)
+                    if ! grep -Fq "\"$file\"" script.js; then
+                      echo "Añadiendo $file con fecha $DATE"
 
-                sed -i "/const imageDates = {/,/^};/{
-                  /^};/i\\    \"$file\": \"$DATE\",
-                }" script.js
-              fi
+                      sed -i "/^};/i\\    \"$file\": \"$DATE\"," script.js
+                    fi
+                    ;;
+                esac
+                ;;
+            esac
 
-            done < <(find "$folder" -maxdepth 1 -type f \
-              \( -iname "*.jpg" -o -iname "*.jpeg" -o \
-                 -iname "*.png" -o -iname "*.jfif" \) -print0)
-          done
+          done < /tmp/new_images.txt
 
       - name: Commit and push changes
         run: |
@@ -51,7 +54,7 @@ jobs:
           git add script.js
 
           if ! git diff --cached --quiet; then
-            git commit -m "Actualización automatica"
+            git commit -m "Actualización automática de fechas"
             git push
           else
             echo "No hay imágenes nuevas"

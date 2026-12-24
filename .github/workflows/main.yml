@@ -30,8 +30,9 @@ jobs:
           CURRENT_SHA: ${{ github.sha }}
         run: |
 
+          
           # Obtener la fecha del push en formato día/mes/año
-          DATE=$(date -u -d "$PUSH_DATE" +'%d/%m/%Y')
+            export DATE=$(date -u -d "$PUSH_DATE" +'%d/%m/%Y')
 
           # Identificar los archivos nuevos añadidos al repositorio
           git diff-tree --no-commit-id --name-only -r \

@@ -1,6 +1,8 @@
 
-name: Update drawing dates
+# Nombre del workflow
+name: Update drawing dates and gallery
 
+# Ejecutar cuando se haga push a la rama main
 on:
   push:
     branches: [main]
@@ -9,53 +11,218 @@ jobs:
   update:
     runs-on: ubuntu-latest
 
+    # Permitir modificar archivos y subir cambios al repositorio
     permissions:
       contents: write
 
     steps:
+      # Descargar el repositorio completo
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Add new images and dates
+      # Detectar dibujos nuevos y actualizar sus fechas y etiquetas HTML
+      - name: Add new images, dates and HTML entries
         env:
           PUSH_DATE: ${{ github.event.head_commit.timestamp }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
         run: |
+
+          # Obtener la fecha del push en formato día/mes/año
           DATE=$(date -u -d "$PUSH_DATE" +'%d/%m/%Y')
 
+          # Identificar los archivos nuevos añadidos al repositorio
           git diff-tree --no-commit-id --name-only -r \
-            --diff-filter=A "${{ github.event.before }}" \
-            "${{ github.sha }}" > /tmp/new_images.txt
+            --diff-filter=A "$BEFORE_SHA" "$CURRENT_SHA" \
+            > /tmp/new_images.txt
 
-          while IFS= read -r file; do
+          # Ejecutar Python para modificar script.js e index.html
+          python3 - <<'PY'
+          import os
+          import re
+          import json
+          import html
 
-            case "$file" in
-              Anime/*|Games/*|Otro/*)
-                case "$file" in
-                  *.jpg|*.JPG|*.jpeg|*.JPEG|*.png|*.PNG|*.jfif|*.JFIF)
-                    if ! grep -Fq "\"$file\"" script.js; then
-                      echo "Añadiendo $file con fecha $DATE"
+          # Obtener la fecha y la lista de archivos nuevos
+          date = os.environ["DATE"]
+          image_files = open("/tmp/new_images.txt", encoding="utf-8").read().splitlines()
 
-                      sed -i "/^};/i\\    \"$file\": \"$DATE\"," script.js
-                    fi
-                    ;;
-                esac
-                ;;
-            esac
+          # Definir los archivos que se van a modificar
+          js_path = "script.js"
+          html_path = "index.html"
 
-          done < /tmp/new_images.txt
+          # Leer el contenido actual de ambos archivos
+          with open(js_path, "r", encoding="utf-8") as f:
+              js = f.read()
 
+          with open(html_path, "r", encoding="utf-8") as f:
+              page = f.read()
+
+          # Relacionar cada carpeta con su sección HTML
+          folders = {
+              "Anime": "anime",
+              "Games": "videojuegos",
+              "Otro": "otros"
+          }
+
+          # Extensiones de imagen permitidas
+          extensions = {
+              ".jpg", ".jpeg", ".png", ".jfif"
+          }
+
+          # Recorrer todos los archivos nuevos
+          for file in image_files:
+
+              # Obtener la carpeta y el nombre del dibujo
+              folder = file.split("/")[0]
+              filename = file.split("/")[-1]
+
+              # Ignorar archivos fuera de las carpetas permitidas
+              if folder not in folders:
+                  continue
+
+              # Ignorar archivos sin extensión
+              if "." not in filename:
+                  continue
+
+              # Comprobar que la extensión sea válida
+              extension = "." + filename.rsplit(".", 1)[-1].lower()
+
+              if extension not in extensions:
+                  continue
+
+              print(f"Procesando: {file}")
+
+              # 1. Añadir la fecha del push a imageDates en script.js
+
+              # Convertir la ruta al formato de clave de JavaScript
+              js_key = json.dumps(file, ensure_ascii=False)
+
+              # Comprobar que la imagen todavía no tenga una fecha registrada
+              if js_key not in js:
+                  start = js.find("const imageDates = {")
+
+                  if start == -1:
+                      raise Exception("No se encontró imageDates en script.js")
+
+                  # Localizar el cierre del objeto imageDates
+                  close = js.find("};", start)
+
+                  if close == -1:
+                      raise Exception("No se encontró el cierre de imageDates")
+
+                  # Preparar la nueva entrada con su fecha
+                  entry = f'{js_key}: {json.dumps(date)}'
+
+                  existing = js[:close].rstrip()
+
+                  if existing and not existing.endswith(("{", ",")):
+                      existing += ","
+
+                  # Insertar la nueva fecha dentro de imageDates
+                  js = (
+                      existing
+                      + "\n    "
+                      + entry
+                      + ",\n"
+                      + js[close:]
+                  )
+
+                  print(f"Fecha añadida: {file} -> {date}")
+
+              else:
+                  print(f"La fecha ya existe: {file}")
+
+              # 2. Añadir el dibujo a la galería HTML correspondiente
+
+              # Obtener el identificador de la sección HTML
+              section_id = folders[folder]
+
+              # Buscar la galería correspondiente dentro de index.html
+              section_pattern = re.compile(
+                  r'(<section\b(?=[^>]*\bid=["\']'
+                  + re.escape(section_id)
+                  + r'["\'])[^>]*>.*?<div\b'
+                  r'(?=[^>]*\bclass=["\'][^"\']*\bgallery\b)[^>]*>)'
+                  r'(.*?)'
+                  r'(</div>)',
+                  re.DOTALL
+              )
+
+              match = section_pattern.search(page)
+
+              # Detener el proceso si no se encuentra la galería
+              if not match:
+                  raise Exception(
+                      f"No se encontró la galería de {folder} en index.html"
+                  )
+
+              # Obtener el contenido actual de la galería
+              gallery_content = match.group(2)
+
+              # Preparar la ruta para insertarla correctamente en HTML
+              escaped_file = html.escape(file, quote=True)
+
+              # Comprobar que el dibujo no esté ya en la galería
+              if f'src="{escaped_file}"' not in gallery_content:
+
+                  # Obtener el nombre del dibujo sin su extensión
+                  alt_name = filename.rsplit(".", 1)[0]
+                  escaped_alt = html.escape(alt_name, quote=True)
+
+                  # Crear la etiqueta img con su ruta y nombre
+                  new_img = (
+                      f'\n            <img src="{escaped_file}" '
+                      f'alt="{escaped_alt}">'
+                  )
+
+                  # Insertar la nueva imagen al final de la galería
+                  new_gallery = gallery_content + new_img
+
+                  page = (
+                      page[:match.start(2)]
+                      + new_gallery
+                      + page[match.end(2):]
+                  )
+
+                  print(f"Imagen añadida a {folder}: {file}")
+
+              else:
+                  print(f"La imagen ya existe en HTML: {file}")
+
+          # Guardar los cambios realizados en script.js
+          with open(js_path, "w", encoding="utf-8") as f:
+              f.write(js)
+
+          # Guardar los cambios realizados en index.html
+          with open(html_path, "w", encoding="utf-8") as f:
+              f.write(page)
+
+          PY
+
+      # Guardar y subir los archivos modificados al repositorio
       - name: Commit and push changes
         run: |
+
+          # Configurar la identidad del usuario que realiza el commit
           git config user.name "EliasFCL"
           git config user.email "eliascordero506@gmail.com"
 
-          git add script.js
+          # Preparar los archivos modificados para el commit
+          git add script.js index.html
 
+          # Comprobar si existen cambios antes de crear el commit
           if ! git diff --cached --quiet; then
-            git commit -m "Actualización automática de fechas"
+
+            # Crear el commit con las actualizaciones automáticas
+            git commit -m "Actualización automática de dibujos y fechas"
+
+            # Subir los cambios al repositorio
             git push
+
           else
-            echo "No hay imágenes nuevas"
+            # Mostrar un mensaje si no hay cambios nuevos
+            echo "No hay cambios nuevos"
           fi

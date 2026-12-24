@@ -37,6 +37,7 @@ const imageDates = {
     "Otro/RascaBanner.jpeg": "17/11/2024",
 	"Games/Mavuika.jpeg": "23/11/2026",
     "Otro/Kate.jpeg": "11/12/2026",
+    "Games/Columbina.jfif": "24/12/2026",
 };
 
 //Mostrar sección al hacer clic
